@@ -1,0 +1,12 @@
+services:
+  minio:
+    image: minio/minio
+    container_name: data-layer
+    environment:
+      - MINIO_ROOT_USER=${MINIO_ROOT_USER}
+      - MINIO_ROOT_PASSWORD=${MINIO_ROOT_PASSWORD}
+    ports:
+      - 9001:9001
+      - 9002:9000
+    command: ["server", "/${CATALOG_NAME}", "--console-address", ":9001"]
+

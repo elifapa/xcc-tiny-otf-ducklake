@@ -1,0 +1,24 @@
+[project]
+name = "tiny-otf-ducklake"
+version = "0.1.0"
+description = "Add your description here"
+readme = "README.md"
+
+requires-python = ">=3.14"
+dependencies = [
+    "duckdb>=1.1.0",
+    "minio>=7.2.20",
+    "pandas>=3.0.3",
+    "pyarrow>=24.0.0",
+    "sqlglot>=30.11.0",
+    "structlog>=26.1.0",
+    "typer>=0.26.7",
+]
+
+[project.scripts]
+tiny-otf-ducklake = "tiny_otf_ducklake:main"
+engine = "tiny_otf_ducklake.cli:app"
+
+[build-system]
+requires = ["uv_build>=0.9.5,<0.10.0"]
+build-backend = "uv_build"

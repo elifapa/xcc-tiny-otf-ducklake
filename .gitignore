@@ -1,0 +1,8 @@
+# Python-generated files
+__pycache__/
+*.py[oc]
+
+# Virtual environments
+.venv
+**/.DS_Store
+.env
