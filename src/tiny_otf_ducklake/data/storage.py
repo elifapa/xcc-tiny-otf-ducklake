@@ -1,9 +1,10 @@
+from enum import Enum
 import os
 import io
-from typing import Protocol, Optional
+from typing import Protocol, Optional, runtime_checkable
 from datetime import datetime
 
-from tiny_otf_ducklake.config.logging import log
+from tiny_otf_ducklake.config.ducklake_logging import log
 
 from minio import Minio
 import pyarrow.parquet as pq
@@ -11,22 +12,44 @@ import pyarrow.fs as fs
 import pyarrow as pa
 import pandas as pd
 
+class StorageBackend(str, Enum):
+    """Supported storage backends."""
+
+    MINIO = "minio"
+
+@runtime_checkable
 class BaseStorage(Protocol):
     """Base protocol for read/write operations"""
-    def write_object(self,               
-                    file_path: str,
-                    file_name: str,
-                    buffer_object: io.BytesIO, 
-                    ):
-        ...
-
-    def read(self, 
-             folder_path: str,
-             columns: list[str] | None = None, 
-             limit: int | None = None) -> pd.DataFrame:
-        ...
-
+    def create_schema(self, schema_name: str) -> bool: ...
+    def create_table(self, schema_name: str, table_name: str) -> bool: ...
+    def write_table(
+        self,
+        schema_name: str,
+        table_name: str,
+        dataframe: pd.DataFrame,
+        partition_columns: Optional[list[str]] = None
+    ) -> list[dict]: ...
+    def read_table(
+        self,
+        schema_name: str,
+        table_name: str,
+        columns: Optional[list[str]] = None,
+        partition_filter: Optional[dict] = None,
+        limit: Optional[int] = None,
+        time_travel_timestamp: Optional[datetime] = None
+    ) -> pd.DataFrame: ...
+    def list_files(
+        self,
+        schema_name: str,
+        table_name: str,
+        partition_filter: Optional[dict] = None
+    ) -> list[dict]: ...
+    
+    
 class MinioObjectStorage():
+
+    backend: StorageBackend = StorageBackend.MINIO
+
     def __init__(self,
                  url: str = os.getenv("MINIO_ENDPOINT"),
                  username: str = os.getenv('MINIO_ROOT_USER'),
@@ -45,6 +68,7 @@ class MinioObjectStorage():
         self.password = password
         self.url = url
         self.file_type = file_type
+        self.create_bucket()
 
     @property
     def filesystem(self) -> fs.S3FileSystem:
@@ -62,45 +86,6 @@ class MinioObjectStorage():
             log.info("Created bucket in Minio", bucket_name=self.bucket_name)
         else:
             log.warning("Bucket already exists in Minio", bucket_name=self.bucket_name)
-    
-    def write_object(self,               
-                    file_path: str,
-                    file_name: str,
-                    buffer_object: io.BytesIO, 
-                    ):
-
-        self.client.put_object(
-            self.bucket_name, f"{file_path}/{file_name}", buffer_object, length=len(buffer_object.getvalue())
-        )
-        
-        log.info("File successfully uploaded", file_path = file_path, bucket_name = self.bucket_name)
-
-    def read(self, 
-             folder_path: str,
-             columns: list[str] | None = None, 
-             limit: int | None = None) -> pd.DataFrame:
-
-        s3_fs = self.filesystem
-        if self.file_type == "parquet":
-            dataset = pq.ParquetDataset(folder_path, filesystem=s3_fs)
-        else:
-            raise NotImplementedError(f"File type {self.file_type} is not supported yet.")
-
-        if columns:
-            log.info("Selected columns: ", columns)
-            table = dataset.to_table(columns=columns)
-        else:
-            table = dataset.to_table()
-
-        if limit is not None:
-            table = table.slice(0, limit)
-
-        log.info(
-            "File successfully downloaded as object", 
-            path=folder_path, 
-            bucket_name=self.bucket_name
-        )
-        return table.to_pandas()
     
     def _build_path(self, schema_name: str, table_name: Optional[str] = None, 
                     partition_values: Optional[dict] = None) -> str:
@@ -211,12 +196,11 @@ class MinioObjectStorage():
         grouped = dataframe.groupby(partition_columns, dropna=False)
         
         for partition_vals, group_df in grouped:
-            # Handle single partition column (partition_vals is scalar)
-            if len(partition_columns) == 1:
-                partition_dict = {partition_columns[0]: partition_vals}
-            else:
-                # Multiple partition columns (partition_vals is tuple)
-                partition_dict = dict(zip(partition_columns, partition_vals))
+            # pandas >= 2.2 always yields the group key as a tuple, even for a
+            # single grouping column. Normalize to a tuple so zip works uniformly.
+            if not isinstance(partition_vals, tuple):
+                partition_vals = (partition_vals,)
+            partition_dict = dict(zip(partition_columns, partition_vals))
             
             # Remove partition columns from data (they're in the path)
             data_df = group_df.drop(columns=partition_columns)
@@ -332,9 +316,9 @@ class MinioObjectStorage():
             raise NotImplementedError(f"File type {self.file_type} is not supported yet.")
         
         if columns:
-            table = dataset.to_table(columns=columns)
+            table = dataset.read(columns=columns)
         else:
-            table = dataset.to_table()
+            table = dataset.read()
         
         # Apply limit
         if limit is not None:

@@ -10,6 +10,7 @@ dependencies = [
     "minio>=7.2.20",
     "pandas>=3.0.3",
     "pyarrow>=24.0.0",
+    "pydantic>=2.13.4",
     "sqlglot>=30.11.0",
     "structlog>=26.1.0",
     "typer>=0.26.7",
@@ -18,6 +19,19 @@ dependencies = [
 [project.scripts]
 tiny-otf-ducklake = "tiny_otf_ducklake:main"
 engine = "tiny_otf_ducklake.cli:app"
+
+[dependency-groups]
+dev = [
+    "pytest>=8.3.0",
+    "pytest-mock>=3.14.0",
+    "testcontainers[minio]>=4.8.0",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = [
+    "integration: tests that require a running MinIO backend",
+]
 
 [build-system]
 requires = ["uv_build>=0.9.5,<0.10.0"]
