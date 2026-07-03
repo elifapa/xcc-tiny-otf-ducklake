@@ -1,9 +1,10 @@
 
 import os
 import json
+from contextlib import contextmanager
 from enum import Enum
 from datetime import datetime
-from typing import Optional, Protocol, runtime_checkable
+from typing import Iterator, Optional, Protocol, runtime_checkable
 import duckdb
 
 from tiny_otf_ducklake.config.ducklake_logging import log
@@ -32,6 +33,14 @@ class BaseMetadataManager(Protocol):
 
     def init_metadata_objects(self) -> None:
         """Create the metadata tables if they do not exist."""
+        ...
+
+    def transaction(self) -> "Iterator[None]":
+        """Group metadata writes into a single atomic unit of work.
+
+        Yields inside an open transaction; commits on success and rolls back
+        if the wrapped block raises, so a partial failure leaves no changes.
+        """
         ...
 
     def create_schema(self, schema_name: str) -> int:
@@ -80,7 +89,7 @@ class BaseMetadataManager(Protocol):
         self,
         schema_name: str,
         table_name: str,
-        as_of: Optional[datetime] = None,
+        as_of_ts: Optional[datetime] = None,
     ) -> list[dict]:
         """List data files for a table, optionally as of a point in time."""
         ...
@@ -112,6 +121,24 @@ class DuckDbMetadataManager:
 
         self.connection = duckdb.connect(self.database)
         log.info("Connected to metadata database", database=self.database)
+
+    @contextmanager
+    def transaction(self) -> Iterator[None]:
+        """Run a block of metadata writes inside a single DuckDB transaction.
+
+        Commits when the block completes successfully and rolls back on any
+        exception, guaranteeing the metadata is either fully written or left
+        untouched.
+        """
+        self.connection.execute("BEGIN TRANSACTION")
+        try:
+            yield
+        except Exception:
+            self.connection.execute("ROLLBACK")
+            log.warning("Metadata transaction rolled back", database=self.database)
+            raise
+        else:
+            self.connection.execute("COMMIT")
 
 
     def init_metadata_objects(self) -> None:
@@ -364,7 +391,10 @@ class DuckDbMetadataManager:
     # snapshot + data file operations
     # ------------------------------------------------------------------
     def create_snapshot(self, operation: str) -> int:
-        """Create a new snapshot for time-travel and return its id."""
+        """
+            Create a new snapshot for time-travel and return its id.
+            operation: append, overwrite, delete
+        """
         row = self.connection.execute(
             "INSERT INTO ducklake_snapshot (operation, created_at) "
             "VALUES (?, ?) RETURNING snapshot_id",
@@ -420,7 +450,7 @@ class DuckDbMetadataManager:
         self,
         schema_name: str,
         table_name: str,
-        as_of: Optional[datetime] = None,
+        as_of_ts: Optional[datetime] = None,
     ) -> list[dict]:
         """List data files for a table, optionally as of a point in time."""
         table = self.get_table(schema_name, table_name)
@@ -434,9 +464,9 @@ class DuckDbMetadataManager:
         )
         params: list = [table["table_id"]]
 
-        if as_of is not None:
+        if as_of_ts is not None:
             query += " AND created_at <= ?"
-            params.append(as_of)
+            params.append(as_of_ts)
 
         query += " ORDER BY created_at"
 

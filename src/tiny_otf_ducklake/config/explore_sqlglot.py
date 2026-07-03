@@ -42,6 +42,8 @@ for sql in [
     "CREATE TABLE sales.orders (id INTEGER, name VARCHAR)",
     "INSERT INTO sales.orders (id, name) VALUES (1, 'a'), (2, 'b')",
     "SELECT * FROM sales.orders",
+    "SELECT * FROM sales.orders FOR TIMESTAMP AS OF '2026-07-01 00:00:00'",
     "SELECT id, name FROM sales.orders WHERE id > 1 LIMIT 10",
+    "SELECT id, name FROM sales.orders WHERE name = 'b' AND id > 1",
 ]:
     dump_tree(sql)

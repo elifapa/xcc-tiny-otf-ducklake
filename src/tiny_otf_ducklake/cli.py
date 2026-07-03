@@ -30,3 +30,28 @@ def execute(query: str):
         result = engine.execute(query)
         if result is not None:
             print(result)
+
+
+@app.command()
+def shell():
+    """Start an interactive session that reuses one engine across queries."""
+    with build_engine() as engine:
+        print("tiny-otf-ducklake shell. Type a SQL query, or 'exit' to quit.")
+        while True:
+            try:
+                query = input("ducklake> ").strip()
+            except (EOFError, KeyboardInterrupt):
+                print()
+                break
+
+            if not query:
+                continue
+            if query.lower() in {"exit", "quit"}:
+                break
+
+            try:
+                result = engine.execute(query)
+                if result is not None:
+                    print(result)
+            except Exception as err:
+                print(f"Error: {err}")

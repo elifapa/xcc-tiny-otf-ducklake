@@ -9,4 +9,9 @@ services:
       - 9001:9001
       - 9002:9000
     command: ["server", "/${CATALOG_NAME}", "--console-address", ":9001"]
+    volumes:
+      - data:/data
+    
+volumes:
+  data:
 

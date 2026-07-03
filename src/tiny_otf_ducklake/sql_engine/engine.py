@@ -16,14 +16,36 @@ from tiny_otf_ducklake.metadata.metadata import (
 )
 from tiny_otf_ducklake.sql_engine.catalog import CatalogManager
 from tiny_otf_ducklake.config.ducklake_logging import log
-from tiny_otf_ducklake.config.models import Column
+from tiny_otf_ducklake.config.models import Column, ColumnPredicate, Operator, ScanSpec
 
 class EngineProtocol(Protocol):
     def execute(self, query: str):
         ...
 
+_SQL_OPERATORS: dict[type[exp.Expression], Operator] = {
+    exp.EQ: Operator.EQ,
+    exp.GT: Operator.GT,
+    exp.GTE: Operator.GTE,
+    exp.LT: Operator.LT,
+    exp.LTE: Operator.LTE,
+    exp.NEQ: Operator.NEQ,
+}
 
 class TinyDuckEngine:
+    """
+    CREATE SCHEMA ✅
+    CREATE TABLE  ✅
+    INSERT INTO   ✅
+    SELECT * FROM ✅
+    SELECT col1 FROM ✅
+    SELECT col1 FROM .. WHERE .. AND ... LIMIT N ✅
+    UPDATE (TODO)
+    DELETE (TODO)
+    
+    Features:
+        - TIME TRAVEL (TODO)
+
+    """
     def __init__(self,
                 storage_backend: str,
                 storage_url: str,
@@ -112,6 +134,21 @@ class TinyDuckEngine:
 
         return handler(parsed_query)
 
+
+    def _parse_column_predicates(self, where: exp.Where) -> list[ColumnPredicate]:
+        preds = []
+        for cond in where.this.flatten() if isinstance(where.this, exp.And) else [where.this]:
+            op = _SQL_OPERATORS.get(type(cond))
+            if op is None:
+                raise NotImplementedError(f"Unsupported condition: {type(cond).__name__}")
+            preds.append(ColumnPredicate(
+                column=cond.this.name,
+                operator=op,
+                value=cond.expression.to_py(),
+            ))
+        return preds
+
+
     def _handle_create(self, parsed_query):
         # Handle CREATE TABLE or CREATE SCHEMA queries
 
@@ -120,8 +157,8 @@ class TinyDuckEngine:
         match parsed_query.args.get("kind"):
 
             case "SCHEMA":
-                log.info("Handling CREATE SCHEMA query", schema = schema_name)
                 schema_name = first_level.db
+                log.info("Handling CREATE SCHEMA query", schema = schema_name)
                 self.catalog.create_schema(schema_name)
 
             case "TABLE":
@@ -165,12 +202,28 @@ class TinyDuckEngine:
 
     def _handle_select(self, parsed_query) -> pd.DataFrame:
         log.info("Handling SELECT query", query=parsed_query.sql())
+
         projections = parsed_query.expressions
         table = parsed_query.find(exp.Table)
-        table_name = table.name
-        schema_name = table.db
 
-        if any(isinstance(proj, exp.Star) for proj in projections):
-            return self.catalog.select_data(schema_name, table_name)
+        cols = (
+            None
+            if any(isinstance(proj, exp.Star) for proj in projections)
+            else [col.name for col in projections]
+        )
 
-    
+        where = parsed_query.args.get("where")
+        filters = self._parse_column_predicates(where) if where else []
+
+        limit = parsed_query.args.get("limit")
+        limit_int = int(limit.expression.name) if limit else None
+
+        spec = ScanSpec(
+                schema_name = table.db,
+                table_name = table.name,
+                columns = cols,
+                filters = filters,
+                limit = limit_int
+        )
+
+        return self.catalog.select_data(spec)

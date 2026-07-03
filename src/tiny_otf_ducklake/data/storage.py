@@ -5,6 +5,7 @@ from typing import Protocol, Optional, runtime_checkable
 from datetime import datetime
 
 from tiny_otf_ducklake.config.ducklake_logging import log
+from tiny_otf_ducklake.config.models import ColumnPredicate
 
 from minio import Minio
 import pyarrow.parquet as pq
@@ -44,6 +45,7 @@ class BaseStorage(Protocol):
         table_name: str,
         partition_filter: Optional[dict] = None
     ) -> list[dict]: ...
+    def delete_file(self, file_path: str) -> None: ...
     
     
 class MinioObjectStorage():
@@ -275,6 +277,15 @@ class MinioObjectStorage():
             "file_size_bytes": file_size,
             "partition_values": partition_values
         }
+
+    def delete_file(self, file_path: str) -> None:
+        """Remove a single object from MinIO.
+
+        Used to compensate a storage write when the corresponding metadata
+        update fails, keeping storage and metadata aligned.
+        """
+        self.client.remove_object(self.bucket_name, file_path)
+        log.info("Object removed from storage", file_path=file_path, bucket=self.bucket_name)
     
     def read_table(
         self,
@@ -283,7 +294,8 @@ class MinioObjectStorage():
         columns: Optional[list[str]] = None,
         partition_filter: Optional[dict] = None,
         limit: Optional[int] = None,
-        time_travel_timestamp: Optional[datetime] = None
+        time_travel_timestamp: Optional[datetime] = None,
+        filters: Optional[list[ColumnPredicate]] = None
     ) -> pd.DataFrame:
         """
         Read table data from MinIO with partition filtering and time-travel support.
@@ -311,7 +323,8 @@ class MinioObjectStorage():
         s3_fs = self.filesystem
         
         if self.file_type == "parquet":
-            dataset = pq.ParquetDataset(full_path, filesystem=s3_fs)
+            filters = [(p.column, p.operator.value, p.value) for p in filters] if filters else None
+            dataset = pq.ParquetDataset(full_path, filesystem=s3_fs, filters = filters)
         else:
             raise NotImplementedError(f"File type {self.file_type} is not supported yet.")
         
@@ -330,7 +343,9 @@ class MinioObjectStorage():
                 schema_name=schema_name,
                 table_name=table_name,
                 rows=len(df),
-                partition_filter=partition_filter)
+                partition_filter=partition_filter,
+                filters = filters,
+                limit = limit)
         
         return df
     
