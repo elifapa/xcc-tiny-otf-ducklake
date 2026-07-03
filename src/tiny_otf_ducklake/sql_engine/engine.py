@@ -4,7 +4,7 @@ import sqlglot
 from sqlglot import exp
 import pandas as pd
 
-from tiny_otf_ducklake.data.storage import (
+from tiny_otf_ducklake.storage.storage import (
     BaseStorage,
     StorageBackend,
     MinioObjectStorage,

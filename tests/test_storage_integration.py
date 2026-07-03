@@ -11,7 +11,7 @@ import uuid
 import pandas as pd
 import pytest
 
-from tiny_otf_ducklake.data.storage import MinioObjectStorage
+from tiny_otf_ducklake.storage.storage import MinioObjectStorage
 
 pytestmark = pytest.mark.integration
 

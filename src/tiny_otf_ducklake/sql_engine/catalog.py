@@ -1,7 +1,7 @@
 import pandas as pd
 
 from tiny_otf_ducklake.metadata.metadata import BaseMetadataManager
-from tiny_otf_ducklake.data.storage import BaseStorage
+from tiny_otf_ducklake.storage.storage import BaseStorage
 from tiny_otf_ducklake.config.models import Column, ScanSpec
 
 class CatalogManager:

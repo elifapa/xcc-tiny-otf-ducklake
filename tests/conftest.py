@@ -4,13 +4,13 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from tiny_otf_ducklake.data.storage import MinioObjectStorage
+from tiny_otf_ducklake.storage.storage import MinioObjectStorage
 
 
 @pytest.fixture
 def mock_minio(mocker):
     """Patch the Minio client so unit tests never touch a network."""
-    return mocker.patch("tiny_otf_ducklake.data.storage.Minio")
+    return mocker.patch("tiny_otf_ducklake.storage.storage.Minio")
 
 
 @pytest.fixture
